@@ -21,6 +21,6 @@ with open(output_path, "wb") as f:
 f.write(image_data)
 print(f"Image successfully saved to {output_path}")
 if __name__ == "__main__":
-prompt = "A futuristic cinematic YouTube video thumbnail featuring AI and automation, 4k"
+prompt = "A futuristic cinematic YouTube video thumbnail featuring AI and automation, 4k
 resolution"
 generate_image(prompt)
