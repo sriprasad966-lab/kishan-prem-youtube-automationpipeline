@@ -14,7 +14,7 @@ FINAL_VIDEO = os.path.join(OUTPUT_DIR, "final_with_subtitles.mp4")
 
 def setup_ai_voice_model():
      os.makedirs(OUTPUT_DIR, exist_ok=True)
-      print(f"AI Voice Model configured: {VOICE_MODEL} ({LANGUAGE})")
+     print(f"AI Voice Model configured: {VOICE_MODEL} ({LANGUAGE})")
      return VOICE_MODEL
 
 def format_timestamp(seconds: float) -> str:
