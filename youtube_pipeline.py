@@ -13,4 +13,4 @@ c:a", "aac", "-b:a", "192k", "-pix_fmt", "yuv420p", "-shortest", output_video ] 
 check=True) print(f"Generated video: {output_video}")
 def run_pipeline(): text = "Welcome to our automated YouTube channel. Today we explore
 amazing tech tutorials." audio = text_to_speech(text)
-if name == "main": run_pipeline() \n```
+if name == "main": run_pipeline()
