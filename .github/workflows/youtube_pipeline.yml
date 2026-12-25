@@ -1,41 +1,22 @@
-name: CI
-
 on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-  schedule:
-    - cron: '0 3 * * *'
-  workflow_dispatch:
-
+schedule:
+- cron: '0 9 * * *'
+workflow_dispatch:
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: రిపోజిటరీ కోడ్‌ను చెక్అవుట్ చేయండి
-        uses: actions/checkout@v8
-
-      - name: Python 3.11 సెటప్ చేయండి
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Node.js 20 సెటప్ చేయండి
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: FFmpeg మరియు సిస్టమ్ డిపెండెన్సీలను ఇన్‌స్టాల్ చేయండి
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-
-      - name: Python ప్యాకేజీలు (Whisper మొదలైనవి) ఇన్‌స్టాల్ చేయండి
-        run: |
-          pip install openai-whisper ffmpeg-python requests
-
-      - name: పైథాన్ స్క్రిప్ట్ రన్ చేయండి
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python youtube_pipeline.py
+run-pipeline:
+runs-on: ubuntu-latest
+steps:
+- name: Checkout code
+uses: actions/checkout@v3
+- name: Set up Python
+uses: actions/setup-python@v4
+with:
+python-version: '3.10'
+- name: Install dependencies
+run: |
+pip install -r requirements.txt
+- name: Run pipeline
+env:
+YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+run: |
+python youtube_pipeline.py
