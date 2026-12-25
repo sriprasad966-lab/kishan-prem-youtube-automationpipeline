@@ -1,8 +1,8 @@
 import math
 import os
 import re
+import shutil
 import subprocess
-import tempfile
 from gtts import gTTS
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -158,6 +158,19 @@ def ensure_visual_images(images_dir="assets/images", width=1280, height=720):
     return generated
 
 
+def export_images_to_output(image_paths, dest_dir="output/images"):
+    """Copy visual assets into output/images so they are included in the artifact ZIP."""
+    os.makedirs(dest_dir, exist_ok=True)
+    exported = []
+    for src in image_paths:
+        if os.path.exists(src):
+            dst = os.path.join(dest_dir, os.path.basename(src))
+            shutil.copy2(src, dst)
+            exported.append(dst)
+    print(f"Exported {len(exported)} image(s) to {dest_dir}")
+    return exported
+
+
 def ensure_background_music(music_path="assets/music/bg_music.mp3", duration=30.0):
     """Return user background music if present, else synthesize soft ambient audio."""
     if os.path.exists(music_path):
@@ -168,7 +181,6 @@ def ensure_background_music(music_path="assets/music/bg_music.mp3", duration=30.
     if music_dir:
         os.makedirs(music_dir, exist_ok=True)
 
-    # Gentle warm chord pad (A2 + E3 + C#4 equivalent frequencies)
     cmd = [
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", f"sine=frequency=110:duration={duration + 2}",
@@ -207,7 +219,6 @@ def render_video(image_paths, voiceover_path, music_path, srt_path, output_video
     for i, img in enumerate(image_paths):
         frames = int(math.ceil(seg_dur * fps))
         cmd.extend(["-loop", "1", "-t", str(seg_dur), "-i", img])
-        # Subtle Ken Burns zoom + scale to exact target size
         filter_parts.append(
             f"[{i}:v]scale={width * 2}:{height * 2},zoompan=z='min(zoom+0.0008,1.15)':"
             f"d={frames}:s={width}x{height}:fps={fps},setsar=1[v{i}]"
@@ -232,7 +243,6 @@ def render_video(image_paths, voiceover_path, music_path, srt_path, output_video
     else:
         video_map = "[vbase]"
 
-    # Mix voiceover (100%) + background music (18%)
     filter_parts.append(
         f"[{music_idx}:a]aloop=loop=-1:size=2e+09,volume=0.18[bgm];"
         f"[{voice_idx}:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
@@ -304,6 +314,7 @@ def main():
 
     srt_path = generate_srt_subtitles(script, duration, os.path.join(output_dir, "subtitles.srt"))
     image_paths = ensure_visual_images("assets/images")
+    export_images_to_output(image_paths, os.path.join(output_dir, "images"))
     music_path = ensure_background_music("assets/music/bg_music.mp3", duration=duration)
     output_video_path = os.path.join(output_dir, "output_video.mp4")
 
