@@ -1,9 +1,15 @@
-import os import sys import subprocess def run_pipeline(): print("Starting YouTube Automation Pipeline...")
-Add your pipeline steps here
-print("Pipeline executed successfully.") if name == "main": run_pipeline() 
-#import os from gtts import gTTS import subprocess def text_to_speech(text, output_audio="voiceover.mp3"): tts = gTTS(text=text, lang='en', slow=False) tts.save(output_audio) print(f"Saved voiceover to {output_audio}") return output_audio def generate_video(image_path, audio_path, output_video="output_video.mp4"): cmd = [ "ffmpeg", "-loop", "1", "-i", image_path, "-i", audio_path, "-c:v", "libx264", "-tune", "stillimage", "-c:a", "aac", "-b:a", "192k", "-pix_fmt", "yuv420p", "-shortest", output_video ] subprocess.run(cmd, check=True) print(f"Generated video: {output_video}") def run_pipeline(): text = "Welcome to our automated YouTube channel. Today we explore amazing tech tutorials." audio = text_to_speech(text) if name == "main": run_pipeline() 
- import subprocess def text_to_speech(text, output_audio="audio.mp3"):
-Using gTTS or espeak/ffmpeg as placeholder for TTS
-subprocess.run(["gtts-cli", text, "--output", output_audio], check=True) return output_audio def create_video(image_path, audio_path, output_video="output.mp4"):
-Combine image and audio into a video using ffmpeg
-subprocess.run([ "ffmpeg", "-loop", "1", "-i", image_path, "-i", audio_path, "-c:v", "libx264", "-tune", "stillimage", "-c:a", "aac", "-b:a", "192k", "-pix_fmt", "yuv420p", "-shortest", output_video ], check=True) print(f"Generated video: {output_video}") def run_pipeline(): text = "Welcome to our automated channel. Discover amazing tech tutorials." audio = text_to_speech(text) create_video("background.jpg", audio) if name == "main": run_pipeline()
+CLIENT_SECRETS_FILE = 'client_secret.json'
+def get_authenticated_service():
+Authenticate and return YouTube API client
+print("Initializing YouTube API client...") return None
+def generate_video_content():
+Step 1: Automated Script & Asset Generation
+print("Generating video script, voiceover, and visual assets...") script = "Welcome to our automated channel! Today we explore..." return script
+def upload_video(youtube, file_path, title, description, tags, category_id="22", privacy_status="private"):
+Step 2: Upload Video via YouTube Data API v3
+body = { 'snippet': { 'title': title, 'description': description, 'tags': tags, 'categoryId': category_id }, 'status': { 'privacyStatus': privacy_status, 'selfDeclaredMadeForKids': False } }
+media = googleapiclient.http.MediaFileUpload(file_path, chunksize=-1, resumable=True) request = youtube.videos().insert( part=','.join(body.keys()), body=body, media_body=media )
+response = None while response is None: status, response = request.next_chunk() if status: print(f"Uploaded {int(status.progress() * 100)}%.")
+print(f"Upload Complete! Video ID: {response.get('id')}") return response.get('id')
+def main(): print("Starting YouTube Automation Pipeline...") script = generate_video_content() print("Script generated successfully.") print("Pipeline execution finished successfully.")
+if name == 'main': main()
