@@ -1,15 +1,76 @@
-CLIENT_SECRETS_FILE = 'client_secret.json'
-def get_authenticated_service():
-Authenticate and return YouTube API client
-print("Initializing YouTube API client...") return None
-def generate_video_content():
-Step 1: Automated Script & Asset Generation
-print("Generating video script, voiceover, and visual assets...") script = "Welcome to our automated channel! Today we explore..." return script
-def upload_video(youtube, file_path, title, description, tags, category_id="22", privacy_status="private"):
-Step 2: Upload Video via YouTube Data API v3
-body = { 'snippet': { 'title': title, 'description': description, 'tags': tags, 'categoryId': category_id }, 'status': { 'privacyStatus': privacy_status, 'selfDeclaredMadeForKids': False } }
-media = googleapiclient.http.MediaFileUpload(file_path, chunksize=-1, resumable=True) request = youtube.videos().insert( part=','.join(body.keys()), body=body, media_body=media )
-response = None while response is None: status, response = request.next_chunk() if status: print(f"Uploaded {int(status.progress() * 100)}%.")
-print(f"Upload Complete! Video ID: {response.get('id')}") return response.get('id')
-def main(): print("Starting YouTube Automation Pipeline...") script = generate_video_content() print("Script generated successfully.") print("Pipeline execution finished successfully.")
-if name == 'main': main()
+import os
+import sys
+import subprocess
+from gtts import gTTS
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+from googleapiclient.errors import HttpError
+
+# Configuration & Setup
+API\_SERVICE\_NAME = 'youtube'
+API\_VERSION = 'v3'
+CLIENT\_SECRETS\_FILE = 'client\_secret.json'
+
+def get\_authenticated\_service():
+    """Authenticate and return YouTube API client."""
+    print("Initializing YouTube API client...")
+    return None
+
+def text\_to\_speech(text, output\_audio="voiceover.mp3"):
+    """Convert text to speech using gTTS."""
+    tts = gTTS(text=text, lang='en', slow=False)
+    tts.save(output\_audio)
+    print(f"Saved voiceover to {output\_audio}")
+    return output\_audio
+
+def generate\_video\_content(video\_script):
+    """Generate video script, voiceover, and visual assets."""
+    print("Generating video script, voiceover, and visual assets...")
+    return video\_script
+
+def upload\_video(youtube, file\_path, title, description, tags, category\_id, privacy\_status='private'):
+    """Upload video via YouTube Data API v3."""
+    body = {
+        'snippet': {
+            'title': title,
+            'description': description, 'tags': tags,
+            'categoryId': category\_id
+        },
+        'status': {
+            'privacyStatus': privacy\_status,
+            'selfDeclaredMadeForKids': False
+        }
+    }
+    
+    media = MediaFileUpload(file\_path, chunksize=-1, resumable=True)
+    
+    try:
+        request = youtube.videos().insert(
+            part="snippet,status",
+            body=body,
+            media\_body=media
+        )
+        response = request.execute()
+        print(f"Video uploaded successfully. Video ID: {response['id']}")
+        return response['id']
+    except HttpError as e:
+
+        print(f"An HTTP error occurred: {e}")
+        return None
+
+def main():
+    """Main pipeline execution."""
+    script = generate\_video\_content("Welcome to our automated channel! Today we explore amazing tech tutorials.")
+    audio\_path = text\_to\_speech(script)
+    image\_path = "background.jpg"
+    
+    if os.path.exists(image\_path) and os.path.exists(audio\_path):
+        cmd = [
+            "ffmpeg", "-loop", "1", "-i", image\_path,
+            "-i", audio\_path, "-shortest",
+            "-c:v", "libx264", "-tune", "stillimage",
+            "-c:a", "aac", "-"-b:a", "192k","
+            "-pix\_fmt", "yuv420p",
+            "output\_video.mp4"
+        ]
+        subprocess.run(cmd, check=True)—
