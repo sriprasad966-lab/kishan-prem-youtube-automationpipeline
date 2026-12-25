@@ -3,7 +3,7 @@ def run_pipeline(): print("Starting YouTube Automation Pipeline...")
 Add your pipeline steps here
 print("Pipeline executed successfully.")
 if name == "main": run_pipeline()
-\n\n```python\nimport os from gtts import gTTS import subprocess
+import os from gtts import gTTS import subprocess
 def text_to_speech(text, output_audio="voiceover.mp3"): tts = gTTS(text=text, lang='en',
 slow=False) tts.save(output_audio) print(f"Saved voiceover to {output_audio}") return
 output_audio
