@@ -1,8 +1,8 @@
-import math
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import urllib.request
 from gtts import gTTS
 from googleapiclient.discovery import build
@@ -24,10 +24,16 @@ CLIENT_SECRETS_FILE = 'client_secret.json'
 TOKEN_FILE = 'token.json'
 SCOPES = ['https://www.googleapis.com/auth/youtube.upload']
 
-TELUGU_FONT_URL = (
-    "https://github.com/google/fonts/raw/main/ofl/notosanstelugu/"
-    "NotoSansTelugu%5Bwdth%2Cwght%5D.ttf"
-)
+TELUGU_FONT_URLS = [
+    (
+        "assets/fonts/NotoSansTelugu-Regular.ttf",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstelugu/static/NotoSansTelugu-Regular.ttf",
+    ),
+    (
+        "assets/fonts/NotoSansTelugu-Bold.ttf",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstelugu/static/NotoSansTelugu-Bold.ttf",
+    ),
+]
 
 
 def get_authenticated_service():
@@ -102,29 +108,36 @@ def build_scenes(video_script, telugu_map=None):
     return scenes
 
 
-def _ensure_telugu_font_local(target_path="assets/fonts/NotoSansTelugu.ttf"):
-    """Download a Telugu font if missing and network is available."""
-    if os.path.exists(target_path) and os.path.getsize(target_path) > 10000:
-        return target_path
-    try:
-        os.makedirs(os.path.dirname(target_path), exist_ok=True)
-        req = urllib.request.Request(TELUGU_FONT_URL, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = resp.read()
-        if len(data) > 10000:
-            with open(target_path, "wb") as f:
-                f.write(data)
-            return target_path
-    except Exception as exc:
-        print(f"Warning: Telugu font download skipped ({exc})")
-    return None
+def _ensure_telugu_fonts():
+    """Ensure static Telugu TTF fonts exist locally and return their directory."""
+    fonts_dir = "assets/fonts"
+    os.makedirs(fonts_dir, exist_ok=True)
+    downloaded = []
+
+    for local_path, url in TELUGU_FONT_URLS:
+        if os.path.exists(local_path) and os.path.getsize(local_path) > 20000:
+            downloaded.append(local_path)
+            continue
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = resp.read()
+            if len(data) > 20000:
+                with open(local_path, "wb") as f:
+                    f.write(data)
+                downloaded.append(local_path)
+        except Exception as exc:
+            print(f"Warning: Could not download {local_path} ({exc})")
+
+    return fonts_dir if downloaded else None
 
 
 def _load_font(size, bold=False, script_type="latin"):
     if script_type == "telugu":
-        local_te = _ensure_telugu_font_local()
+        _ensure_telugu_fonts()
         candidates = [
-            local_te,
+            "assets/fonts/NotoSansTelugu-Bold.ttf" if bold else "assets/fonts/NotoSansTelugu-Regular.ttf",
+            "assets/fonts/NotoSansTelugu-Regular.ttf",
             "/usr/share/fonts/truetype/noto/NotoSansTelugu-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
             "/usr/share/fonts/truetype/lohit-telugu/Lohit-Telugu.ttf",
             "C:/Windows/Fonts/Nirmala.ttc",
@@ -215,18 +228,18 @@ def generate_slide_image(out_path, scene, slide_num, total_slides, width=1280, h
     draw.rectangle([56, 56, 74, height - 56], fill=accent_glow)
 
     badge_font = _load_font(22, bold=True, script_type="latin")
-    title_en_font = _load_font(54, bold=True, script_type="latin")
+    title_en_font = _load_font(52, bold=True, script_type="latin")
     body_en_font = _load_font(30, bold=False, script_type="latin")
     title_te_font = _load_font(40, bold=True, script_type="telugu")
-    body_te_font = _load_font(30, bold=False, script_type="telugu")
+    body_te_font = _load_font(32, bold=False, script_type="telugu")
 
-    draw.text((112, 92), f"SCENE {slide_num} / {total_slides}  •  EN + TE", fill=accent_glow, font=badge_font)
+    draw.text((112, 90), f"SCENE {slide_num} / {total_slides}  •  EN + TE", fill=accent_glow, font=badge_font)
 
     title_lines = _wrap_text(draw, scene["title_en"].upper(), title_en_font, width - 224)
-    y = 145
+    y = 142
     for line in title_lines[:2]:
         draw.text((112, y), line, fill=(255, 255, 255), font=title_en_font)
-        y += 64
+        y += 62
 
     body_en_lines = _wrap_text(draw, scene["body_en"], body_en_font, width - 224)
     for line in body_en_lines[:2]:
@@ -234,19 +247,19 @@ def generate_slide_image(out_path, scene, slide_num, total_slides, width=1280, h
         y += 40
 
     if bilingual and (scene.get("title_te") or scene.get("body_te")):
-        y += 14
+        y += 16
         draw.line([(112, y), (width - 112, y)], fill=accent_glow, width=3)
         y += 26
 
         te_title_lines = _wrap_text(draw, scene.get("title_te", ""), title_te_font, width - 224)
         for line in te_title_lines[:1]:
             draw.text((112, y), line, fill=accent_glow, font=title_te_font)
-            y += 52
+            y += 54
 
         te_body_lines = _wrap_text(draw, scene.get("body_te", ""), body_te_font, width - 224)
         for line in te_body_lines[:2]:
             draw.text((112, y), line, fill=(241, 245, 249), font=body_te_font)
-            y += 42
+            y += 44
 
     img.save(out_path, quality=95)
     return out_path
@@ -260,7 +273,7 @@ def ensure_visual_images(
     bilingual=True,
     force_regenerate=True,
 ):
-    """Generate fresh bilingual slides (or use custom non-generated images if present)."""
+    """Generate fresh bilingual slides."""
     os.makedirs(images_dir, exist_ok=True)
     valid_exts = (".jpg", ".jpeg", ".png", ".webp")
 
@@ -271,15 +284,6 @@ def ensure_visual_images(
                     os.remove(os.path.join(images_dir, f))
                 except OSError:
                     pass
-    else:
-        existing = sorted([
-            os.path.join(images_dir, f)
-            for f in os.listdir(images_dir)
-            if f.lower().endswith(valid_exts)
-        ])
-        if existing:
-            print(f"Using {len(existing)} image(s) from {images_dir}")
-            return existing
 
     generated = []
     total = len(scenes)
@@ -327,7 +331,7 @@ def format_srt_time(seconds):
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
-def generate_srt_subtitles(scenes, total_duration, srt_path="output/subtitles.srt", bilingual_subs=True):
+def generate_srt_subtitles(scenes, total_duration, srt_path="output/subtitles.srt", bilingual_subs=False):
     """Split scenes into timed SRT chunks clamped to total_duration."""
     srt_dir = os.path.dirname(srt_path)
     if srt_dir:
@@ -395,14 +399,23 @@ def ensure_background_music(music_path="assets/music/bg_music.mp3", duration=30.
     return music_path
 
 
-def escape_srt_path_for_ffmpeg(srt_path):
-    """Escape file path for FFmpeg subtitles filter."""
-    abs_path = os.path.abspath(srt_path).replace("\\", "/")
+def escape_ffmpeg_filter_path(file_path):
+    """Escape file path for FFmpeg filter arguments."""
+    abs_path = os.path.abspath(file_path).replace("\\", "/")
     return abs_path.replace(":", "\\:").replace("'", "\\'")
 
 
-def render_video(image_paths, voiceover_path, music_path, srt_path, output_video_path, width=1280, height=720):
-    """Render MP4 combining smooth zoomed slides, burned-in subtitles, voiceover, and bg music."""
+def render_video(
+    image_paths,
+    voiceover_path,
+    music_path,
+    srt_path,
+    output_video_path,
+    width=1280,
+    height=720,
+    bilingual_subs=False,
+):
+    """Render MP4 by encoding each slide segment separately, concatenating cleanly, and mixing audio."""
     output_dir = os.path.dirname(output_video_path)
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
@@ -412,61 +425,81 @@ def render_video(image_paths, voiceover_path, music_path, srt_path, output_video
     seg_dur = duration / n_imgs
     fps = 25
 
-    cmd = ["ffmpeg", "-y"]
-    filter_parts = []
-    concat_inputs = []
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        seg_files = []
+        for i, img in enumerate(image_paths):
+            seg_path = os.path.join(tmp_dir, f"seg_{i}.mp4")
+            zoom_expr = (
+                f"scale={width * 2}:{height * 2},"
+                f"zoompan=z='1+0.06*(on/{max(int(seg_dur * fps), 1)})':"
+                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={max(int(round(seg_dur * fps)), 1)}:s={width}x{height}:fps={fps},"
+                f"setsar=1"
+            )
+            cmd = [
+                "ffmpeg", "-y",
+                "-loop", "1", "-i", img,
+                "-vf", zoom_expr,
+                "-t", f"{seg_dur:.3f}",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+                "-pix_fmt", "yuv420p",
+                seg_path
+            ]
+            subprocess.run(cmd, check=True)
+            seg_files.append(seg_path)
 
-    for i, img in enumerate(image_paths):
-        total_frames = max(int(math.ceil(seg_dur * fps)), 1)
-        cmd.extend(["-loop", "1", "-t", f"{seg_dur:.3f}", "-i", img])
-        filter_parts.append(
-            f"[{i}:v]scale={width * 2}:{height * 2},zoompan="
-            f"z='1+0.08*(on/{max(total_frames - 1, 1)})':"
-            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"d={total_frames}:s={width}x{height}:fps={fps},setsar=1[v{i}]"
+        concat_list = os.path.join(tmp_dir, "segments.txt")
+        with open(concat_list, "w", encoding="utf-8") as f:
+            for seg in seg_files:
+                safe_seg = seg.replace("\\", "/").replace("'", "'\\''")
+                f.write(f"file '{safe_seg}'\n")
+
+        concat_video = os.path.join(tmp_dir, "concat_video.mp4")
+        subprocess.run([
+            "ffmpeg", "-y",
+            "-f", "concat", "-safe", "0", "-i", concat_list,
+            "-c:v", "copy",
+            concat_video
+        ], check=True)
+
+        vf_parts = [f"trim=duration={duration:.3f},setpts=PTS-STARTPTS"]
+        if srt_path and os.path.exists(srt_path):
+            escaped_srt = escape_ffmpeg_filter_path(srt_path)
+            fonts_dir = _ensure_telugu_fonts() if bilingual_subs else None
+            fonts_opt = f":fontsdir='{escape_ffmpeg_filter_path(fonts_dir)}'" if fonts_dir else ""
+            font_name = "Noto Sans Telugu" if (bilingual_subs and fonts_dir) else "DejaVu Sans"
+            vf_parts.append(
+                f"subtitles='{escaped_srt}'{fonts_opt}:"
+                f"force_style='FontName={font_name},FontSize=20,"
+                f"PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=1,MarginV=32'"
+            )
+
+        audio_filter = (
+            f"[1:a]volume=1.0[voice];"
+            f"[2:a]aloop=loop=-1:size=2e+09,volume=0.14[bgm];"
+            f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
         )
-        concat_inputs.append(f"[v{i}]")
 
-    voice_idx = len(image_paths)
-    music_idx = len(image_paths) + 1
-    cmd.extend(["-i", voiceover_path, "-i", music_path])
+        cmd = [
+            "ffmpeg", "-y",
+            "-i", concat_video,
+            "-i", voiceover_path,
+            "-i", music_path,
+            "-vf", ",".join(vf_parts),
+            "-filter_complex", audio_filter,
+            "-map", "0:v",
+            "-map", "[aout]",
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "23",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-shortest",
+            output_video_path
+        ]
+        subprocess.run(cmd, check=True)
 
-    filter_parts.append(
-        f"{''.join(concat_inputs)}concat=n={n_imgs}:v=1:a=0,"
-        f"trim=duration={duration:.3f},setpts=PTS-STARTPTS[vbase]"
-    )
-
-    if srt_path and os.path.exists(srt_path):
-        escaped_srt = escape_srt_path_for_ffmpeg(srt_path)
-        filter_parts.append(
-            f"[vbase]subtitles='{escaped_srt}':force_style='FontName=DejaVu Sans,FontSize=20,"
-            f"PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=1,MarginV=32'[vout]"
-        )
-        video_map = "[vout]"
-    else:
-        video_map = "[vbase]"
-
-    filter_parts.append(
-        f"[{voice_idx}:a]volume=1.0[voice];"
-        f"[{music_idx}:a]aloop=loop=-1:size=2e+09,volume=0.14[bgm];"
-        f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
-    )
-
-    cmd.extend([
-        "-filter_complex", ";".join(filter_parts),
-        "-map", video_map,
-        "-map", "[aout]",
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", "23",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-shortest",
-        output_video_path
-    ])
-
-    subprocess.run(cmd, check=True)
     print(f"Video rendering complete: {output_video_path}")
 
 
@@ -518,45 +551,7 @@ def main():
     audio_path = text_to_speech(script, os.path.join(output_dir, "voiceover.mp3"), lang="en")
     duration = get_audio_duration(audio_path)
 
+    bilingual_subs = False
     srt_path = generate_srt_subtitles(
         scenes,
-        duration,
-        os.path.join(output_dir, "subtitles.srt"),
-        bilingual_subs=True,
-    )
-    image_paths = ensure_visual_images(
-        scenes,
-        images_dir="assets/images",
-        bilingual=True,
-        force_regenerate=True,
-    )
-    export_images_to_output(image_paths, os.path.join(output_dir, "images"))
-    music_path = ensure_background_music("assets/music/bg_music.mp3", duration=duration)
-    output_video_path = os.path.join(output_dir, "output_video.mp4")
-
-    render_video(
-        image_paths=image_paths,
-        voiceover_path=audio_path,
-        music_path=music_path,
-        srt_path=srt_path,
-        output_video_path=output_video_path
-    )
-
-    if os.environ.get("UPLOAD_TO_YOUTUBE", "false").lower() == "true":
-        if not os.path.exists(output_video_path):
-            print(f"Warning: {output_video_path} not found. Skipping upload.")
-            return
-        youtube = get_authenticated_service()
-        upload_video(
-            youtube=youtube,
-            file_path=output_video_path,
-            title="Automated Tech Tutorial",
-            description=script,
-            tags=["automation", "tech", "tutorial"],
-            category_id="28",
-            privacy_status="private"
-        )
-
-
-if __name__ == "__main__":
-    main()
+        dura
