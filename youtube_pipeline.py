@@ -88,6 +88,7 @@ def render_video(image_path, audio_path, output_video_path):
         "-i", audio_path,
         "-shortest",
         "-c:v", "libx264", "-tune", "stillimage",
+        "-vf", "format=yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-pix_fmt", "yuv420p",
         output_video_path
