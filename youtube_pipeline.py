@@ -64,6 +64,10 @@ def main():
     audio_path = text_to_speech(script)
     image_path = "background.jpg"
 
+    output_dir = "output"
+    os.makedirs(output_dir, exist_ok=True)
+    output_video_path = os.path.join(output_dir, "output_video.mp4")
+
     if os.path.exists(image_path) and os.path.exists(audio_path):
         cmd = [
             "ffmpeg", "-loop", "1", "-i", image_path,
@@ -71,10 +75,11 @@ def main():
             "-c:v", "libx264", "-tune", "stillimage",
             "-c:a", "aac", "-b:a", "192k",
             "-pix_fmt", "yuv420p",
-            "output_video.mp4"
+            output_video_path
         ]
         subprocess.run(cmd, check=True)
-        print("Video rendering complete.")
+        print(f"Video rendering complete: {output_video_path}")
 
 if __name__ == "__main__":
     main()
+
