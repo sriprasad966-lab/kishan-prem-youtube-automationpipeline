@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.request
 from gtts import gTTS
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -22,6 +23,11 @@ API_VERSION = 'v3'
 CLIENT_SECRETS_FILE = 'client_secret.json'
 TOKEN_FILE = 'token.json'
 SCOPES = ['https://www.googleapis.com/auth/youtube.upload']
+
+TELUGU_FONT_URL = (
+    "https://github.com/google/fonts/raw/main/ofl/notosanstelugu/"
+    "NotoSansTelugu%5Bwdth%2Cwght%5D.ttf"
+)
 
 
 def get_authenticated_service():
@@ -96,9 +102,29 @@ def build_scenes(video_script, telugu_map=None):
     return scenes
 
 
+def _ensure_telugu_font_local(target_path="assets/fonts/NotoSansTelugu.ttf"):
+    """Download a Telugu font if missing and network is available."""
+    if os.path.exists(target_path) and os.path.getsize(target_path) > 10000:
+        return target_path
+    try:
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        req = urllib.request.Request(TELUGU_FONT_URL, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = resp.read()
+        if len(data) > 10000:
+            with open(target_path, "wb") as f:
+                f.write(data)
+            return target_path
+    except Exception as exc:
+        print(f"Warning: Telugu font download skipped ({exc})")
+    return None
+
+
 def _load_font(size, bold=False, script_type="latin"):
     if script_type == "telugu":
+        local_te = _ensure_telugu_font_local()
         candidates = [
+            local_te,
             "/usr/share/fonts/truetype/noto/NotoSansTelugu-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
             "/usr/share/fonts/truetype/lohit-telugu/Lohit-Telugu.ttf",
             "C:/Windows/Fonts/Nirmala.ttc",
@@ -112,7 +138,7 @@ def _load_font(size, bold=False, script_type="latin"):
         ]
 
     for path in candidates:
-        if os.path.exists(path):
+        if path and os.path.exists(path):
             try:
                 return ImageFont.truetype(path, size=size)
             except OSError:
@@ -139,24 +165,34 @@ def _wrap_text(draw, text, font, max_width):
     return lines
 
 
+def _ffmpeg_fallback_slide(out_path, scene, slide_num, total_slides, width=1280, height=720):
+    """Fallback slide with borders and text when Pillow is unavailable."""
+    bg_colors = ["0x0f172a", "0x132a4a", "0x1e1b4b"]
+    bg = bg_colors[(slide_num - 1) % len(bg_colors)]
+    safe_title = re.sub(r"[:']", " ", scene["title_en"].upper())
+    safe_body = re.sub(r"[:']", " ", scene["body_en"])
+
+    vf = (
+        f"drawbox=x=56:y=56:w={width - 112}:h={height - 112}:color=0x38bdf8@0.9:t=3,"
+        f"drawtext=text='SCENE {slide_num}/{total_slides}':x=110:y=110:fontsize=28:fontcolor=0x38bdf8,"
+        f"drawtext=text='{safe_title}':x=110:y=190:fontsize=54:fontcolor=white,"
+        f"drawtext=text='{safe_body}':x=110:y=295:fontsize=32:fontcolor=0xe2e8f0"
+    )
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", f"color=c={bg}:s={width}x{height}:d=1",
+        "-vf", vf,
+        "-frames:v", "1", "-update", "1", out_path
+    ]
+    subprocess.run(cmd, check=True)
+    return out_path
+
+
 def generate_slide_image(out_path, scene, slide_num, total_slides, width=1280, height=720, bilingual=True):
     """Generate a styled bilingual card slide using Pillow, with ffmpeg fallback."""
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     if not HAS_PIL:
-        palettes = [
-            ("0x0f172a", "0x1d4ed8"),
-            ("0x111827", "0x0ea5e9"),
-            ("0x1e1b4b", "0x7c3aed"),
-        ]
-        c1, c2 = palettes[(slide_num - 1) % len(palettes)]
-        cmd = [
-            "ffmpeg", "-y",
-            "-f", "lavfi", "-i", f"color=c={c1}:s={width}x{height}:d=1",
-            "-f", "lavfi", "-i", f"color=c={c2}:s={width}x{height // 2}:d=1",
-            "-filter_complex", "[0:v][1:v]overlay=0:(H-h)/2,gblur=sigma=25",
-            "-frames:v", "1", "-update", "1", out_path
-        ]
-        subprocess.run(cmd, check=True)
-        return out_path
+        return _ffmpeg_fallback_slide(out_path, scene, slide_num, total_slides, width, height)
 
     themes = [
         ((10, 18, 36), (29, 78, 216), (56, 189, 248)),
@@ -212,23 +248,38 @@ def generate_slide_image(out_path, scene, slide_num, total_slides, width=1280, h
             draw.text((112, y), line, fill=(241, 245, 249), font=body_te_font)
             y += 42
 
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     img.save(out_path, quality=95)
     return out_path
 
 
-def ensure_visual_images(scenes, images_dir="assets/images", width=1280, height=720, bilingual=True):
-    """Use user images if provided; otherwise generate bilingual slides for each scene."""
+def ensure_visual_images(
+    scenes,
+    images_dir="assets/images",
+    width=1280,
+    height=720,
+    bilingual=True,
+    force_regenerate=True,
+):
+    """Generate fresh bilingual slides (or use custom non-generated images if present)."""
     os.makedirs(images_dir, exist_ok=True)
     valid_exts = (".jpg", ".jpeg", ".png", ".webp")
-    existing = sorted([
-        os.path.join(images_dir, f)
-        for f in os.listdir(images_dir)
-        if f.lower().endswith(valid_exts)
-    ])
-    if existing:
-        print(f"Using {len(existing)} image(s) from {images_dir}")
-        return existing
+
+    if force_regenerate:
+        for f in os.listdir(images_dir):
+            if f.lower().endswith(valid_exts):
+                try:
+                    os.remove(os.path.join(images_dir, f))
+                except OSError:
+                    pass
+    else:
+        existing = sorted([
+            os.path.join(images_dir, f)
+            for f in os.listdir(images_dir)
+            if f.lower().endswith(valid_exts)
+        ])
+        if existing:
+            print(f"Using {len(existing)} image(s) from {images_dir}")
+            return existing
 
     generated = []
     total = len(scenes)
@@ -245,7 +296,7 @@ def ensure_visual_images(scenes, images_dir="assets/images", width=1280, height=
         )
         generated.append(out_img)
 
-    print(f"Created {len(generated)} bilingual slide(s) in {images_dir}")
+    print(f"Created {len(generated)} bilingual slide(s) in {images_dir} (HAS_PIL={HAS_PIL})")
     return generated
 
 
@@ -276,21 +327,20 @@ def format_srt_time(seconds):
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
-def generate_srt_subtitles(script_text, total_duration, srt_path="output/subtitles.srt"):
-    """Split script into timed subtitle chunks clamped to total_duration."""
+def generate_srt_subtitles(scenes, total_duration, srt_path="output/subtitles.srt", bilingual_subs=True):
+    """Split scenes into timed SRT chunks clamped to total_duration."""
     srt_dir = os.path.dirname(srt_path)
     if srt_dir:
         os.makedirs(srt_dir, exist_ok=True)
 
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', script_text.strip()) if s.strip()]
     chunks = []
-    for s in sentences:
-        words = s.split()
-        for i in range(0, len(words), 7):
-            chunks.append(" ".join(words[i:i + 7]))
-
-    if not chunks:
-        chunks = [script_text.strip() or "Automated Tech Tutorial"]
+    for sc in scenes:
+        en_words = sc["body_en"].split()
+        en_parts = [" ".join(en_words[i:i + 7]) for i in range(0, len(en_words), 7)] or [sc["body_en"]]
+        te_line = sc.get("body_te", "").strip()
+        for part in en_parts:
+            text = f"{part}\n{te_line}" if (bilingual_subs and te_line) else part
+            chunks.append(text)
 
     total_words = sum(max(len(c.split()), 1) for c in chunks)
     current_t = 0.0
@@ -389,8 +439,8 @@ def render_video(image_paths, voiceover_path, music_path, srt_path, output_video
     if srt_path and os.path.exists(srt_path):
         escaped_srt = escape_srt_path_for_ffmpeg(srt_path)
         filter_parts.append(
-            f"[vbase]subtitles='{escaped_srt}':force_style='FontName=DejaVu Sans,FontSize=22,"
-            f"PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=1,MarginV=36'[vout]"
+            f"[vbase]subtitles='{escaped_srt}':force_style='FontName=DejaVu Sans,FontSize=20,"
+            f"PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=1,MarginV=32'[vout]"
         )
         video_map = "[vout]"
     else:
@@ -468,8 +518,18 @@ def main():
     audio_path = text_to_speech(script, os.path.join(output_dir, "voiceover.mp3"), lang="en")
     duration = get_audio_duration(audio_path)
 
-    srt_path = generate_srt_subtitles(script, duration, os.path.join(output_dir, "subtitles.srt"))
-    image_paths = ensure_visual_images(scenes, images_dir="assets/images", bilingual=True)
+    srt_path = generate_srt_subtitles(
+        scenes,
+        duration,
+        os.path.join(output_dir, "subtitles.srt"),
+        bilingual_subs=True,
+    )
+    image_paths = ensure_visual_images(
+        scenes,
+        images_dir="assets/images",
+        bilingual=True,
+        force_regenerate=True,
+    )
     export_images_to_output(image_paths, os.path.join(output_dir, "images"))
     music_path = ensure_background_music("assets/music/bg_music.mp3", duration=duration)
     output_video_path = os.path.join(output_dir, "output_video.mp4")
