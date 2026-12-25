@@ -176,7 +176,7 @@ def ensure_background_music(music_path="assets/music/bg_music.mp3", duration=30.
         "-f", "lavfi", "-i", f"sine=frequency=220:duration={duration + 2}",
         "-filter_complex",
         "[0:a][1:a][2:a]amix=inputs=3:duration=shortest,lowpass=f=600,volume=0.08",
-        "-c:a", "aac", "-b:a", "128k",
+        "-c:a", "libmp3lame", "-b:a", "128k",
         music_path
     ]
     subprocess.run(cmd, check=True)
