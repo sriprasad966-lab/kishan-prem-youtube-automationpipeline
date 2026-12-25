@@ -37,4 +37,4 @@ def generate_subtitles_with_whisper(audio_path: str = AUDIO_OUTPUT, srt_path: st
                text = segment["text"].strip()
                f.write(f"{i}\n{start} --> {end}\n{text}\n\n")
      print(f"SRT subtitles generated: {srt_path}") 
-return srt_path
+     return srt_path
