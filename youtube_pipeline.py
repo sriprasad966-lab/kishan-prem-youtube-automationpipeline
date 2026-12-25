@@ -141,19 +141,14 @@ def ensure_visual_images(images_dir="assets/images", width=1280, height=720):
     generated = []
     for idx, (c1, c2) in enumerate(palettes, start=1):
         out_img = os.path.join(images_dir, f"slide_{idx}.jpg")
-        # Create a rich two-tone backdrop with a glowing center band using lavfi
-        filter_expr = (
-            f"color=c={c1}:s={width}x{height}:d=1[bg];"
-            f"color=c={c2}:s={width}x{height // 2}:d=1[band];"
-            f"[bg][band]overlay=0:(H-h)/2:format=auto,boxblur=20:2"
-        )
         cmd = [
             "ffmpeg", "-y",
             "-f", "lavfi", "-i", f"color=c={c1}:s={width}x{height}:d=1",
             "-f", "lavfi", "-i", f"color=c={c2}:s={width}x{height // 2}:d=1",
             "-filter_complex",
-            f"[0:v][1:v]overlay=0:(H-h)/2,gblur=sigma=45",
+            "[0:v][1:v]overlay=0:(H-h)/2,gblur=sigma=45",
             "-frames:v", "1",
+            "-update", "1",
             out_img
         ]
         subprocess.run(cmd, check=True)
@@ -177,164 +172,4 @@ def ensure_background_music(music_path="assets/music/bg_music.mp3", duration=30.
     cmd = [
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", f"sine=frequency=110:duration={duration + 2}",
-        "-f", "lavfi", "-i", f"sine=frequency=164.81:duration={duration + 2}",
-        "-f", "lavfi", "-i", f"sine=frequency=220:duration={duration + 2}",
-        "-filter_complex",
-        "[0:a][1:a][2:a]amix=inputs=3:duration=shortest,lowpass=f=600,volume=0.08",
-        "-c:a", "aac", "-b:a", "128k",
-        music_path
-    ]
-    subprocess.run(cmd, check=True)
-    print(f"Created fallback ambient music: {music_path}")
-    return music_path
-
-
-def escape_srt_path_for_ffmpeg(srt_path):
-    """Escape file path for FFmpeg subtitles filter."""
-    abs_path = os.path.abspath(srt_path).replace("\\", "/")
-    return abs_path.replace(":", "\\:").replace("'", "\\'")
-
-
-def render_video(image_paths, voiceover_path, music_path, srt_path, output_video_path, width=1280, height=720):
-    """Render MP4 combining animated image slides, burned-in subtitles, voiceover, and bg music."""
-    output_dir = os.path.dirname(output_video_path)
-    if output_dir:
-        os.makedirs(output_dir, exist_ok=True)
-
-    duration = get_audio_duration(voiceover_path)
-    seg_dur = max(duration / max(len(image_paths), 1), 2.0)
-    fps = 25
-
-    cmd = ["ffmpeg", "-y"]
-    filter_parts = []
-    concat_inputs = []
-
-    for i, img in enumerate(image_paths):
-        frames = int(math.ceil(seg_dur * fps))
-        cmd.extend(["-loop", "1", "-t", str(seg_dur), "-i", img])
-        # Subtle Ken Burns zoom + scale to exact target size
-        filter_parts.append(
-            f"[{i}:v]scale={width * 2}:{height * 2},zoompan=z='min(zoom+0.0008,1.15)':"
-            f"d={frames}:s={width}x{height}:fps={fps},setsar=1[v{i}]"
-        )
-        concat_inputs.append(f"[v{i}]")
-
-    voice_idx = len(image_paths)
-    music_idx = len(image_paths) + 1
-    cmd.extend(["-i", voiceover_path, "-i", music_path])
-
-    filter_parts.append(
-        f"{''.join(concat_inputs)}concat=n={len(image_paths)}:v=1:a=0,trim=duration={duration},setpts=PTS-STARTPTS[vbase]"
-    )
-
-    if srt_path and os.path.exists(srt_path):
-        escaped_srt = escape_srt_path_for_ffmpeg(srt_path)
-        filter_parts.append(
-            f"[vbase]subtitles='{escaped_srt}':force_style='FontName=DejaVu Sans,FontSize=22,"
-            f"PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=1,MarginV=36'[vout]"
-        )
-        video_map = "[vout]"
-    else:
-        video_map = "[vbase]"
-
-    # Mix voiceover (100%) + background music (18%)
-    filter_parts.append(
-        f"[{music_idx}:a]aloop=loop=-1:size=2e+09,volume=0.18[bgm];"
-        f"[{voice_idx}:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
-    )
-
-    cmd.extend([
-        "-filter_complex", ";".join(filter_parts),
-        "-map", video_map,
-        "-map", "[aout]",
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", "23",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-shortest",
-        output_video_path
-    ])
-
-    subprocess.run(cmd, check=True)
-    print(f"Video rendering complete: {output_video_path}")
-
-
-def upload_video(youtube, file_path, title, description, tags, category_id="28", privacy_status="private"):
-    """Upload video via YouTube Data API v3."""
-    if youtube is None:
-        print("YouTube client not authenticated. Skipping upload.")
-        return None
-
-    body = {
-        'snippet': {
-            'title': title,
-            'description': description,
-            'tags': tags,
-            'categoryId': category_id
-        },
-        'status': {
-            'privacyStatus': privacy_status,
-            'selfDeclaredMadeForKids': False
-        }
-    }
-
-    media = MediaFileUpload(file_path, chunksize=-1, resumable=True)
-
-    try:
-        request = youtube.videos().insert(
-            part="snippet,status",
-            body=body,
-            media_body=media
-        )
-        response = request.execute()
-        print(f"Video uploaded successfully. Video ID: {response['id']}")
-        return response['id']
-    except HttpError as e:
-        print(f"An HTTP error occurred: {e}")
-        return None
-
-
-def main():
-    """Main pipeline execution."""
-    output_dir = "output"
-    os.makedirs(output_dir, exist_ok=True)
-
-    script = generate_video_content(
-        "Welcome to our automated channel! Today we explore amazing tech tutorials."
-    )
-    audio_path = text_to_speech(script, os.path.join(output_dir, "voiceover.mp3"))
-    duration = get_audio_duration(audio_path)
-
-    srt_path = generate_srt_subtitles(script, duration, os.path.join(output_dir, "subtitles.srt"))
-    image_paths = ensure_visual_images("assets/images")
-    music_path = ensure_background_music("assets/music/bg_music.mp3", duration=duration)
-    output_video_path = os.path.join(output_dir, "output_video.mp4")
-
-    render_video(
-        image_paths=image_paths,
-        voiceover_path=audio_path,
-        music_path=music_path,
-        srt_path=srt_path,
-        output_video_path=output_video_path
-    )
-
-    if os.environ.get("UPLOAD_TO_YOUTUBE", "false").lower() == "true":
-        if not os.path.exists(output_video_path):
-            print(f"Warning: {output_video_path} not found. Skipping upload.")
-            return
-        youtube = get_authenticated_service()
-        upload_video(
-            youtube=youtube,
-            file_path=output_video_path,
-            title="Automated Tech Tutorial",
-            description=script,
-            tags=["automation", "tech", "tutorial"],
-            category_id="28",
-            privacy_status="private"
-        )
-
-
-if __name__ == "__main__":
-    main()
+        "-f", "lavfi", "-i", f
