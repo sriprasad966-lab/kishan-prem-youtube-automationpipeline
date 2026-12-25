@@ -1,8 +1,7 @@
-name: YouTube Automation Pipeline
-
+name: YouTube Automation Pipeline 
 on:
   schedule:
-    - cron: '0 9 * * *' # Runs at 09:00
+    - cron: '0 9 * * *'  # Runs at 09:00
   workflow_dispatch:
 
 jobs:
@@ -27,8 +26,9 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           python youtube_pipeline.py
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-        name: output-video
-       path: output/
+          name: output-video
+          path: output/
