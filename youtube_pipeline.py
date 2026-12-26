@@ -541,56 +541,75 @@ def upload_video(youtube, file_path, title, description, tags, category_id="28",
 
 
 def main():
-"""Main pipeline execution."""
-output_dir = "output"
-os.makedirs(output_dir, exist_ok=True)
+    """Main pipeline execution."""
+    output_dir = "output"
+    os.makedirs(output_dir, exist_ok=True)
 
-script = "Welcome to our automated channel! Today we explore amazing tech tutorials."  
-scenes = build_scenes(script)  
+    script = "Welcome to our automated channel! Today we explore amazing tech tutorials."
+    scenes = build_scenes(script)
 
-audio_path = text_to_speech(script, os.path.join(output_dir, "voiceover.mp3"), lang="en")  
-duration = get_audio_duration(audio_path)  
+    audio_path = text_to_speech(
+        script,
+        os.path.join(output_dir, "voiceover.mp3"),
+        lang="en"
+    )
+    duration = get_audio_duration(audio_path)
 
-bilingual_subs = False  
-srt_path = generate_srt_subtitles(  
-    scenes,  
-    duration,  
-    os.path.join(output_dir, "subtitles.srt"),  
-    bilingual_subs=bilingual_subs,  
-)  
-image_paths = ensure_visual_images(  
-    scenes,  
-    images_dir="assets/images",  
-    bilingual=True,  
-    force_regenerate=True,  
-)  
-export_images_to_output(image_paths, os.path.join(output_dir, "images"))  
-music_path = ensure_background_music("assets/music/bg_music.mp3", duration=duration)  
-output_video_path = os.path.join(output_dir, "output_video.mp4")  
-
-render_video(  
-    image_paths=image_paths,  
-    voiceover_path=audio_path,  
-    music_path=music_path,  
-    srt_path=srt_path,  
-    output_video_path=output_video_path,  
-    bilingual_subs=bilingual_subs,  
-)  
-
-if os.environ.get("UPLOAD_TO_YOUTUBE", "false").lower() == "true":  
-    if not os.path.exists(output_video_path):  
-        print(f"Warning: {output_video_path} not found. Skipping upload.")  
-        return  
-    youtube = get_authenticated_service()  
-    upload_video(  
-        youtube=youtube,  
-        file_path=output_video_path,  
-        title="Automated Tech Tutorial",  
-        description=script,  
-        tags=["automation", "tech", "tutorial"],  
-        category_id="28",  
-        privacy_status="private"  
+    bilingual_subs = False
+    srt_path = generate_srt_subtitles(
+        scenes,
+        duration,
+        os.path.join(output_dir, "subtitles.srt"),
+        bilingual_subs=bilingual_subs,
     )
 
-if name == "main":
-main()
+    image_paths = ensure_visual_images(
+        scenes,
+        images_dir="assets/images",
+        bilingual=True,
+        force_regenerate=True,
+    )
+
+    export_images_to_output(
+        image_paths,
+        os.path.join(output_dir, "images")
+    )
+
+    music_path = ensure_background_music(
+        "assets/music/bg_music.mp3",
+        duration=duration
+    )
+
+    output_video_path = os.path.join(
+        output_dir, "output_video.mp4"
+    )
+
+    render_video(
+        image_paths=image_paths,
+        voiceover_path=audio_path,
+        music_path=music_path,
+        srt_path=srt_path,
+        output_video_path=output_video_path,
+        bilingual_subs=bilingual_subs,
+    )
+
+    if os.environ.get("UPLOAD_TO_YOUTUBE", "false").lower() == "true":
+        if not os.path.exists(output_video_path):
+            print(f"Warning: {output_video_path} not found. Skipping upload.")
+            return
+
+        youtube = get_authenticated_service()
+
+        upload_video(
+            youtube=youtube,
+            file_path=output_video_path,
+            title="Automated Tech Tutorial",
+            description=script,
+            tags=["automation", "tech", "tutorial"],
+            category_id="28",
+            privacy_status="private"
+        )
+
+
+if __name__ == "__main__":
+    main()
